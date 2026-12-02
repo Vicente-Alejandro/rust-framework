@@ -441,10 +441,8 @@ impl Database {
 fn is_in_memory(entry: &Entry) -> bool {
     #[cfg(feature = "database-sqlite")]
     if sqlx::Sqlite::accepts(&entry.config.source) {
-        use sqlx::ConnectOptions;
-
         return sqlx::Sqlite::options(&entry.config.source, &entry.base_path, None)
-            .is_ok_and(|options| options.to_url_lossy().as_str().contains("mode=memory"));
+            .is_ok_and(|options| crate::db::backend::sqlite_in_memory(&options));
     }
     let _ = entry;
     false

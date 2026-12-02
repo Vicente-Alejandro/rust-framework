@@ -11,7 +11,9 @@ use std::process::Stdio;
 use tokio::io::AsyncWriteExt as _;
 
 use crate::Result;
-use crate::db::sqlx::{self, ConnectOptions as _};
+use crate::db::sqlx;
+#[cfg(any(feature = "database-postgres", feature = "database-mysql"))]
+use crate::db::sqlx::ConnectOptions as _;
 use crate::db::{AnyConnection, Backend as _, Driver};
 
 /// The schema dumps compiled into the application, one per connection, built by
@@ -412,8 +414,7 @@ impl Client {
     fn sqlite(connection: &AnyConnection) -> Result<Self> {
         let options = sqlx::Sqlite::options(&connection.writer_source(), &connection.base_path(), None)?;
         let mut client = Self::new(vec![options.get_filename().into()], Vec::new());
-        client.in_memory =
-            options.get_filename() == Path::new(":memory:") || options.to_url_lossy().as_str().contains("mode=memory");
+        client.in_memory = crate::db::backend::sqlite_in_memory(&options);
         Ok(client)
     }
 

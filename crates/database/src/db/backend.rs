@@ -290,3 +290,55 @@ fn sqlite_url_options(url: &str) -> Result<sqlx::sqlite::SqliteConnectOptions> {
 
     Ok(options)
 }
+
+/// Whether SQLite options open an in-memory database: the `:memory:` file, or `mode=memory`.
+///
+/// `SQLx` keeps its in-memory flag private, so this reads the `mode` it renders into a URL. The URL
+/// gets a stand-in file name, because `to_url_lossy` panics on the real one when it's a Windows
+/// path, such as `C:\app\database.sqlite`, or a name with a colon, such as `:memory:`.
+#[cfg(feature = "database-sqlite")]
+pub(super) fn sqlite_in_memory(options: &sqlx::sqlite::SqliteConnectOptions) -> bool {
+    use sqlx::ConnectOptions as _;
+
+    options.get_filename() == Path::new(":memory:")
+        || options
+            .clone()
+            .filename("database")
+            .to_url_lossy()
+            .query_pairs()
+            .any(|(key, value)| key == "mode" && value == "memory")
+}
+
+#[cfg(all(test, feature = "database-sqlite"))]
+mod tests {
+    use sqlx::sqlite::SqliteConnectOptions;
+
+    use super::*;
+
+    fn options(url: &str) -> SqliteConnectOptions {
+        sqlite_url_options(url).expect("the URL should parse")
+    }
+
+    #[test]
+    fn sqlite_databases_are_in_memory_by_name_or_by_mode() {
+        assert!(sqlite_in_memory(&options("sqlite::memory:")));
+        assert!(sqlite_in_memory(&options("sqlite://:memory:")));
+        assert!(sqlite_in_memory(&options("sqlite://reports?mode=memory")));
+        assert!(sqlite_in_memory(&SqliteConnectOptions::new()));
+
+        assert!(!sqlite_in_memory(&options(
+            "sqlite://storage/app/database.sqlite?mode=rwc"
+        )));
+        assert!(!sqlite_in_memory(&options("sqlite://database.sqlite?mode=ro")));
+    }
+
+    #[test]
+    fn sqlite_windows_paths_are_checked_without_panicking() {
+        let file = SqliteConnectOptions::new().filename(r"C:\app\storage\database.sqlite");
+        assert!(!sqlite_in_memory(&file));
+        assert!(sqlite_in_memory(&file.in_memory(true)));
+
+        let relative = SqliteConnectOptions::new().filename(r"storage\app\database.sqlite");
+        assert!(!sqlite_in_memory(&relative));
+    }
+}
